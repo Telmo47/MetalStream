@@ -66,7 +66,7 @@ fun PlayerScreen() {
     // Sempre que a música selecionada mudar, prepara o stream (ou usa playStream no Play)
     LaunchedEffect(currentSong?.id) {
         currentSong?.let { song ->
-            metalPlayer.playStream(song.streamUrl)
+            metalPlayer.playSong(song)
         }
     }
 

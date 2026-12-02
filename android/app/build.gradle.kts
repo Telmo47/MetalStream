@@ -38,6 +38,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
 
     // Jetpack Compose & Material 3 através do BOM
     val composeBom = platform(libs.androidx.compose.bom)

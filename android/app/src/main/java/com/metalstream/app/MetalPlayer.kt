@@ -1,18 +1,23 @@
 package com.metalstream.app
 
+import android.content.ComponentName
 import android.content.Context
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 
 class MetalPlayer(
     context: Context,
     private val onIsPlayingChanged: (Boolean) -> Unit,
     private val onError: (String) -> Unit
 ) {
-    // Cria a instância do ExoPlayer ligada ao contexto da aplicação
-    private val exoPlayer: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build()
+    private var mediaController: MediaController? = null
+    private var pendingSong: Song? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -24,29 +29,71 @@ class MetalPlayer(
         }
     }
 
+    private val controllerFuture: ListenableFuture<MediaController>
+
     init {
-        exoPlayer.addListener(listener)
+        val appContext = context.applicationContext
+        val sessionToken = SessionToken(
+            appContext,
+            ComponentName(appContext, PlaybackService::class.java)
+        )
+        controllerFuture = MediaController.Builder(appContext, sessionToken).buildAsync()
+        controllerFuture.addListener(
+            {
+                try {
+                    val controller = controllerFuture.get()
+                    mediaController = controller
+                    controller.addListener(listener)
+                    onIsPlayingChanged(controller.isPlaying)
+
+                    // Se já havia uma música pedida antes da ligação terminar, toca agora
+                    pendingSong?.let {
+                        pendingSong = null
+                        playSong(it)
+                    }
+                } catch (e: Exception) {
+                    onError("Erro ao ligar ao serviço de áudio: ${e.localizedMessage}")
+                }
+            },
+            ContextCompat.getMainExecutor(appContext)
+        )
     }
 
-    // Carrega o URL de stream HTTP da nossa API C# e começa a tocar
-    fun playStream(streamUrl: String) {
-        val mediaItem = MediaItem.fromUri(streamUrl)
-        exoPlayer.setMediaItem(mediaItem)
-        exoPlayer.prepare()
-        exoPlayer.play()
+    fun playSong(song: Song) {
+        val controller = mediaController
+        if (controller == null) {
+            pendingSong = song
+            return
+        }
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(song.title)
+            .setArtist(song.artist)
+            .setAlbumTitle(song.album)
+            .build()
+
+        val mediaItem = MediaItem.Builder()
+            .setUri(song.streamUrl)
+            .setMediaMetadata(metadata)
+            .build()
+
+        controller.setMediaItem(mediaItem)
+        controller.prepare()
+        controller.play()
     }
 
     fun togglePlayPause() {
-        if (exoPlayer.isPlaying) {
-            exoPlayer.pause()
+        val controller = mediaController ?: return
+        if (controller.isPlaying) {
+            controller.pause()
         } else {
-            exoPlayer.play()
+            controller.play()
         }
     }
 
-    // FUNDAMENTAL: Liberta recursos nativos de áudio e rede quando o ecrã fecha
+    // Desliga apenas a UI do serviço, mantendo a música a tocar em segundo plano
     fun release() {
-        exoPlayer.removeListener(listener)
-        exoPlayer.release()
+        mediaController?.removeListener(listener)
+        MediaController.releaseFuture(controllerFuture)
     }
 }
