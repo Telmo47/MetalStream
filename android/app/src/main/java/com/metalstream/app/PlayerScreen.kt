@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 
 @Composable
 fun PlayerScreen() {
@@ -28,6 +29,23 @@ fun PlayerScreen() {
 
     var isPlaying by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0.0f) }
+
+    val context = LocalContext.current
+
+    val metalPlayer = remember {
+        MetalPlayer(
+            context = context,
+            onIsPlayingChanged = { playing -> isPlaying = playing },
+            onError = { msg -> errorMessage = msg }
+        )
+    }
+
+    // Garante que o ExoPlayer é destruído quando este ecrã sair de memória
+    DisposableEffect(Unit) {
+        onDispose {
+            metalPlayer.release()
+        }
+    }
 
     // Chamada à API C# em segundo plano ao abrir o ecrã
     LaunchedEffect(Unit) {
@@ -44,6 +62,13 @@ fun PlayerScreen() {
     }
 
     val currentSong = songs.getOrNull(currentIndex)
+
+    // Sempre que a música selecionada mudar, prepara o stream (ou usa playStream no Play)
+    LaunchedEffect(currentSong?.id) {
+        currentSong?.let { song ->
+            metalPlayer.playStream(song.streamUrl)
+        }
+    }
 
     // Formatar duração (segundos para mm:ss)
     val totalDurationFormatted = currentSong?.let {
@@ -190,7 +215,11 @@ fun PlayerScreen() {
 
                         // Botão Play/Pause principal
                         FloatingActionButton(
-                            onClick = { isPlaying = !isPlaying },
+                            onClick = {
+    if (currentSong != null) {
+        metalPlayer.togglePlayPause()
+    }
+},
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color.White,
                             shape = RoundedCornerShape(50),
