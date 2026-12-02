@@ -486,3 +486,14 @@ $RECYCLE.BIN/
 *.wav
 *.flac
 *.m4a
+
+# Android build & local settings
+.gradle/
+*/.gradle/
+build/
+*/build/
+*/*/build/
+local.properties
+*/local.properties
+*.apk
+*.aab
