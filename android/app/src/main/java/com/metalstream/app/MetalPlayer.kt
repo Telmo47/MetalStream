@@ -29,7 +29,7 @@ class MetalPlayer(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            onIsPlayingChanged(isPlaying)
+            this@MetalPlayer.onIsPlayingChanged(isPlaying)
         }
 
         override fun onPlayerError(error: PlaybackException) {
