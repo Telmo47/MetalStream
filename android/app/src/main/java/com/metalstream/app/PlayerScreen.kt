@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
 
 @Composable
 fun PlayerScreen() {
@@ -29,6 +30,9 @@ fun PlayerScreen() {
 
     var isPlaying by remember { mutableStateOf(false) }
     var sliderPosition by remember { mutableFloatStateOf(0.0f) }
+    var currentPositionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var isUserSeeking by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
 
@@ -36,6 +40,11 @@ fun PlayerScreen() {
         MetalPlayer(
             context = context,
             onIsPlayingChanged = { playing -> isPlaying = playing },
+            onSongEnded = {
+                if (songs.isNotEmpty()) {
+                    currentIndex = (currentIndex + 1) % songs.size
+                }
+            },
             onError = { msg -> errorMessage = msg }
         )
     }
@@ -70,6 +79,36 @@ fun PlayerScreen() {
         }
     }
 
+
+        // Atualiza a barra de progresso e o tempo decorrido a cada 500ms enquanto toca
+    LaunchedEffect(isPlaying, currentSong?.id) {
+        while (true) {
+            val total = metalPlayer.getDurationMs()
+            if (total > 0L) {
+                durationMs = total
+            } else if (currentSong != null) {
+                durationMs = (currentSong.durationSeconds * 1000).toLong()
+            }
+
+            if (!isUserSeeking) {
+                val pos = metalPlayer.getCurrentPositionMs()
+                currentPositionMs = pos
+                sliderPosition = if (durationMs > 0L) {
+                    (pos.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+            }
+
+            if (!isPlaying) break
+            delay(500L)
+        }
+    }
+
+
+    val currentTimeFormatted = formatTimeMs(
+    if (isUserSeeking) (sliderPosition * durationMs).toLong() else currentPositionMs
+    )
     // Formatar duração (segundos para mm:ss)
     val totalDurationFormatted = currentSong?.let {
         val totalSecs = it.durationSeconds.toInt()
@@ -166,10 +205,20 @@ fun PlayerScreen() {
 
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    // Barra de progresso
+                                        // Barra de progresso interativa com Seek real
                     Slider(
                         value = sliderPosition,
-                        onValueChange = { sliderPosition = it },
+                        onValueChange = { newValue ->
+                            isUserSeeking = true
+                            sliderPosition = newValue
+                        },
+                        onValueChangeFinished = {
+                            val targetMs = (sliderPosition * durationMs).toLong()
+                            metalPlayer.seekTo(targetMs)
+                            currentPositionMs = targetMs
+                            isUserSeeking = false
+                        },
+                        enabled = currentSong != null,
                         modifier = Modifier.fillMaxWidth(),
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
@@ -183,7 +232,7 @@ fun PlayerScreen() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "00:00", fontSize = 12.sp, color = Color.Gray)
+                        Text(text = currentTimeFormatted, fontSize = 12.sp, color = Color.Gray)
                         Text(text = totalDurationFormatted, fontSize = 12.sp, color = Color.Gray)
                     }
 
@@ -254,4 +303,11 @@ fun PlayerScreen() {
             }
         }
     }
+}
+
+private fun formatTimeMs(ms: Long): String {
+    val totalSecs = (ms / 1000).coerceAtLeast(0L)
+    val minutes = totalSecs / 60
+    val seconds = totalSecs % 60
+    return String.format("%02d:%02d", minutes, seconds)
 }

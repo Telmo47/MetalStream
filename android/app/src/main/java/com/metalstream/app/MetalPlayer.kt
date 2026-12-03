@@ -14,12 +14,20 @@ import com.google.common.util.concurrent.ListenableFuture
 class MetalPlayer(
     context: Context,
     private val onIsPlayingChanged: (Boolean) -> Unit,
+    private val onSongEnded: () -> Unit,
     private val onError: (String) -> Unit
 ) {
     private var mediaController: MediaController? = null
     private var pendingSong: Song? = null
 
     private val listener = object : Player.Listener {
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                onSongEnded()
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             onIsPlayingChanged(isPlaying)
         }
@@ -89,6 +97,20 @@ class MetalPlayer(
         } else {
             controller.play()
         }
+    }
+
+        fun getCurrentPositionMs(): Long {
+        return mediaController?.currentPosition ?: 0L
+    }
+
+    fun getDurationMs(): Long {
+        val duration = mediaController?.duration ?: 0L
+        // O ExoPlayer devolve C.TIME_UNSET (negativo) enquanto ainda está a fazer buffer
+        return if (duration > 0L) duration else 0L
+    }
+
+    fun seekTo(positionMs: Long) {
+        mediaController?.seekTo(positionMs)
     }
 
     // Desliga apenas a UI do serviço, mantendo a música a tocar em segundo plano
