@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun PlayerScreen(
@@ -120,13 +122,19 @@ fun PlayerScreen(
                         text = currentSong?.title ?: if (isLoading) "A carregar músicas..." else "Nenhuma música encontrada",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = currentSong?.let { "${it.artist} • ${it.album}" } ?: "",
                         fontSize = 16.sp,
-                        color = Color.LightGray
+                        color = Color.LightGray,
+                        textAlign = TextAlign.Center,
+                        maxLines    = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
