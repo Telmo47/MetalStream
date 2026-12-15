@@ -1,23 +1,39 @@
 package com.metalstream.app
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.metalstream.app.data.MetalStreamDatabase
+import com.metalstream.app.data.PlaylistEntity
+import com.metalstream.app.data.PlaylistTrackCrossRef
+import com.metalstream.app.data.toTrackEntity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class NavTab(val route: String, val label: String, val icon: ImageVector) {
     LIBRARY("library", "Biblioteca", Icons.Default.LibraryMusic),
@@ -29,6 +45,8 @@ private enum class NavTab(val route: String, val label: String, val icon: ImageV
 fun MetalStreamApp() {
     // Estado elevado (State Hoisting) - sobrevive a todas as trocas de ecrã!
     var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var playbackQueue by remember { mutableStateOf<List<Song>>(emptyList()) }
+    var songToAddToPlaylist by remember { mutableStateOf<Song?>(null) }
     var currentIndex by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -43,14 +61,18 @@ fun MetalStreamApp() {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val database = remember { MetalStreamDatabase.getInstance(context) }
+    val playlistDao = remember { database.playlistDao() }
+    val playlists by playlistDao.getAllPlaylistsWithTracks().collectAsState(initial = emptyList())
+    val coroutineScope = rememberCoroutineScope()
 
     val metalPlayer = remember {
         MetalPlayer(
             context = context,
             onIsPlayingChanged = { playing -> isPlaying = playing },
             onSongEnded = {
-                if (songs.isNotEmpty()) {
-                    currentIndex = (currentIndex + 1) % songs.size
+                if (playbackQueue.isNotEmpty()) {
+                    currentIndex = (currentIndex + 1) % playbackQueue.size
                 }
             },
             onError = { msg -> errorMessage = msg }
@@ -65,7 +87,10 @@ fun MetalStreamApp() {
         try {
             isLoading = true
             errorMessage = null
-            songs = NetworkClient.api.getSongs()
+            val fetched = NetworkClient.api.getSongs()
+            songs = fetched
+            if (playbackQueue.isEmpty()) playbackQueue = fetched
+            playlistDao.upsertTracks(fetched.map { it.toTrackEntity() })
             isLoading = false
         } catch (e: Exception) {
             errorMessage = "Erro ao contactar API: ${e.localizedMessage}"
@@ -73,7 +98,7 @@ fun MetalStreamApp() {
         }
     }
 
-    val currentSong = songs.getOrNull(currentIndex)
+    val currentSong = playbackQueue.getOrNull(currentIndex)
 
     LaunchedEffect(currentSong?.id) {
         currentSong?.let { metalPlayer.playSong(it) }
@@ -112,14 +137,14 @@ fun MetalStreamApp() {
     )
 
     val goToNext = {
-        if (songs.isNotEmpty()) {
-            currentIndex = (currentIndex + 1) % songs.size
+        if (playbackQueue.isNotEmpty()) {
+            currentIndex = (currentIndex + 1) % playbackQueue.size
         }
     }
 
     val goToPrevious = {
-        if (songs.isNotEmpty()) {
-            currentIndex = if (currentIndex - 1 < 0) songs.size - 1 else currentIndex - 1
+        if (playbackQueue.isNotEmpty()) {
+            currentIndex = if (currentIndex - 1 < 0) playbackQueue.size - 1 else currentIndex - 1
         }
     }
 
@@ -182,12 +207,51 @@ fun MetalStreamApp() {
                         isLoading = isLoading,
                         errorMessage = errorMessage,
                         onSongClick = { index ->
+                            playbackQueue = songs
                             currentIndex = index
+                        },
+                        onAddToPlaylistClick = { song ->
+                            songToAddToPlaylist = song
                         }
                     )
                 }
                 composable(NavTab.PLAYLISTS.route) {
-                    PlaylistsScreen()
+                    PlaylistsScreen(
+                        playlists = playlists,
+                        librarySongs = songs,
+                        currentSong = currentSong,
+                        onCreatePlaylist = { name ->
+                            coroutineScope.launch {
+                                playlistDao.insertPlaylist(PlaylistEntity(name = name))
+                            }
+                        },
+                        onDeletePlaylist = { playlist ->
+                            coroutineScope.launch {
+                                playlistDao.deletePlaylist(playlist)
+                            }
+                        },
+                        onAddTrackToPlaylist = { playlistId, song ->
+                            coroutineScope.launch {
+                                playlistDao.upsertTrack(song.toTrackEntity())
+                                playlistDao.addTrackToPlaylist(
+                                    PlaylistTrackCrossRef(playlistId = playlistId, trackId = song.id)
+                                )
+                            }
+                        },
+                        onRemoveTrackFromPlaylist = { playlistId, trackId ->
+                            coroutineScope.launch {
+                                playlistDao.removeTrackFromPlaylist(
+                                    PlaylistTrackCrossRef(playlistId = playlistId, trackId = trackId)
+                                )
+                            }
+                        },
+                        onPlayPlaylist = { queue, startIndex ->
+                            if (queue.isNotEmpty()) {
+                                playbackQueue = queue
+                                currentIndex = startIndex
+                            }
+                        }
+                    )
                 }
                 composable(NavTab.SEARCH.route) {
                     SearchScreen()
@@ -201,7 +265,7 @@ fun MetalStreamApp() {
                         sliderPosition = sliderPosition,
                         currentTimeMs = if (isUserSeeking) (sliderPosition * durationMs).toLong() else currentPositionMs,
                         durationMs = durationMs,
-                        hasSongs = songs.isNotEmpty(),
+                        hasSongs = playbackQueue.isNotEmpty(),
                         onSliderChange = { newVal ->
                             isUserSeeking = true
                             sliderPosition = newVal
@@ -221,6 +285,55 @@ fun MetalStreamApp() {
                     )
                 }
             }
+        }
+
+        if (songToAddToPlaylist != null) {
+            val targetSong = songToAddToPlaylist!!
+            AlertDialog(
+                onDismissRequest = { songToAddToPlaylist = null },
+                title = { Text("Adicionar \"${targetSong.title}\"") },
+                text = {
+                    if (playlists.isEmpty()) {
+                        Text("Cria primeiro uma playlist no separador Playlists.")
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                            items(playlists) { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            coroutineScope.launch {
+                                                playlistDao.upsertTrack(targetSong.toTrackEntity())
+                                                playlistDao.addTrackToPlaylist(
+                                                    PlaylistTrackCrossRef(
+                                                        playlistId = item.playlist.playlistId,
+                                                        trackId = targetSong.id
+                                                    )
+                                                )
+                                            }
+                                            songToAddToPlaylist = null
+                                        }
+                                        .padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.QueueMusic,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(item.playlist.name, fontSize = 16.sp)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { songToAddToPlaylist = null }) {
+                        Text("Fechar")
+                    }
+                }
+            )
         }
     }
 }

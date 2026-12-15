@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,7 +28,8 @@ fun LibraryScreen(
     currentSong: Song?,
     isLoading: Boolean,
     errorMessage: String?,
-    onSongClick: (Int) -> Unit
+    onSongClick: (Int) -> Unit,
+    onAddToPlaylistClick: (Song) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -97,6 +99,13 @@ fun LibraryScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            IconButton(onClick = { onAddToPlaylistClick(song) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Adicionar a playlist",
+                                    tint = Color.LightGray
+                                )
+                            }
                         }
                     }
                 }
@@ -105,16 +114,6 @@ fun LibraryScreen(
     }
 }
 
-@Composable
-fun PlaylistsScreen() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Playlists", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("As tuas playlists vão aparecer aqui.", color = Color.Gray)
-        }
-    }
-}
 
 @Composable
 fun SearchScreen() {
